@@ -1,0 +1,100 @@
+```html
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TimeFly · Drosophila</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+:root{--ink:#17251f;--green:#176b50;--muted:#65756b;--line:#e1e9e3;--bg:#f5f8f5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+.wrap{max-width:1400px;margin:auto;padding:28px}.hero{background:linear-gradient(120deg,#122d25,#237354);color:white;border-radius:20px;padding:30px 36px}
+.hero h1{margin:5px 0;font-size:40px}.hero p{color:#d6e9de}.grid{display:grid;grid-template-columns:260px 1fr;gap:18px;margin-top:18px}
+.panel,.card,.stat{background:white;border:1px solid var(--line);border-radius:14px;padding:17px}.panel{height:max-content;position:sticky;top:12px}
+.card{margin-bottom:14px}.card h2{font-size:18px;margin:0}.muted,footer{color:var(--muted);font-size:13px}
+label{display:block;font-size:12px;font-weight:700;margin:13px 0 5px}select,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:white}
+.chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}.chip{border:1px solid var(--line);border-radius:7px;padding:4px 7px;font-size:12px;cursor:pointer}.chip.on{background:#e8f4ec;border-color:#a9ccb5}
+button{margin-top:7px;padding:7px 10px;border:0;border-radius:8px;background:var(--green);color:white;cursor:pointer}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:14px}.stat span{display:block;color:var(--muted);font-size:12px}.stat b{font-size:21px}
+.chart{height:350px}.chart3{height:480px}.info,.warn{padding:10px;border-radius:8px;font-size:13px}.info{background:#eaf4ed}.warn{background:#fff4e5}.table{overflow:auto;max-height:230px}
+table{border-collapse:collapse;width:100%;font-size:12px}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line)}footer{padding:12px 0}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.panel{position:static}.wrap{padding:14px}}
+</style>
+</head>
+<body><div class="wrap">
+<header class="hero"><div>LABORATORIO INTERACTIVO · MATEMÁTICAS × BIOLOGÍA</div><h1>🧬 TimeFly</h1>
+<p>Explora patrones temporales y espaciales de expresión génica durante el desarrollo de <i>Drosophila melanogaster</i>.</p></header>
+<div class="grid">
+<aside class="panel"><b>Datos y controles</b>
+<label>Origen de datos</label><select id="source"><option value="demo">Datos sintéticos</option><option value="csv">Subir CSV</option></select>
+<div id="upload" hidden><label>Archivo CSV</label><input id="file" type="file" accept=".csv">
+<p class="muted">Formato largo: gene,time,expression y blastomere opcional. Ancho: gene,t0,t1…</p></div>
+<label>Genes a comparar</label><div id="genes" class="chips"></div><button id="defaults">Elegir primeros 4</button>
+<label>Gen para derivada</label><select id="dg"></select>
+<label>Grupos K-means: <span id="kv">3</span></label><input id="k" type="range" min="2" max="6" value="3">
+<label>Gen de referencia</label><select id="ga"></select><label>Gen para comparar</label><select id="gb"></select>
+<label>Gen para gradiente</label><select id="gs"></select></aside>
+<main><div class="stats"><div class="stat"><span>Genes</span><b id="ng">—</b></div><div class="stat"><span>Tiempos</span><b id="nt">—</b></div><div class="stat"><span>Posiciones</span><b id="np">—</b></div></div>
+<section class="card"><h2>01 · Perfiles de expresión</h2><p class="muted">Trayectorias temporales de los genes seleccionados.</p><div id="ts" class="chart"></div></section>
+<section class="card"><h2>02 · Derivada y cambios de curvatura</h2><p class="muted">La derivada discreta estima la velocidad de cambio.</p><div id="dv" class="chart"></div><div id="di" class="info"></div></section>
+<section class="card"><h2>03 · Clustering de patrones temporales</h2><p class="muted">K-means agrupa perfiles estandarizados.</p><div id="cl" class="chart"></div><div id="ct" class="table"></div></section>
+<section class="card"><h2>04 · Correlación retardada</h2><p class="muted">Explora desfases; una asociación no demuestra causalidad.</p><div id="lg" class="chart"></div><div id="li" class="info"></div></section>
+<section class="card"><h2>05 · Gradiente espacial 3D</h2><p class="muted">Expresión por posición embrionaria y tiempo.</p><div id="sn"></div><div id="sp" class="chart3"></div></section>
+<section class="card"><h2>Datos cargados</h2><div id="dt" class="table"></div></section>
+<footer>TimeFly · Datos sintéticos ilustrativos. Los resultados son exploratorios y no representan mediciones biológicas reales.</footer>
+</main></div></div>
+<script>
+let D=[],S=new Set(),COL=['#176b50','#e58354','#4c78a8','#a55b91','#8a9f35','#d1a22e'];
+const $=id=>document.getElementById(id);
+function demo(){let a=[];for(let g=0;g<10;g++)for(let p=1;p<=5;p++)for(let t=0;t<8;t++){
+let sf=1+.3*Math.sin(g*.5-p*.8),tf=.5+.5*Math.sin(.8*t+g),noise=(((g*73+p*29+t*17)%101)/100-.5)*.14;
+a.push({gene:'gene_'+String.fromCharCode(65+g),blastomere:p,time:t,expression:sf*tf+noise})}return a}
+function unique(a){return [...new Set(a)].sort((x,y)=>Number(x)-Number(y)||String(x).localeCompare(String(y)))}
+function model(){let G=unique(D.map(x=>x.gene)),T=unique(D.map(x=>+x.time).filter(Number.isFinite)).map(Number),M={};
+G.forEach(g=>M[g]={});D.forEach(r=>{let t=+r.time;(M[r.gene][t]??=[]).push(+r.expression)});
+G.forEach(g=>T.forEach(t=>{let a=M[g][t]||[];M[g][t]=a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN}));
+return{G,T,M}}
+function table(rows){if(!rows.length)return '';let k=Object.keys(rows[0]);return '<table><tr>'+k.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.slice(0,20).map(r=>'<tr>'+k.map(x=>'<td>'+String(r[x]??'')+'</td>').join('')+'</tr>').join('')+'</table>'}
+function fill(){let {G,T}=model();S=new Set(G.slice(0,Math.min(4,G.length)));
+$('genes').innerHTML=G.map(g=>`<span class="chip on" data-g="${g}">${g}</span>`).join('');
+document.querySelectorAll('.chip').forEach(e=>e.onclick=()=>{if(S.has(e.dataset.g)){if(S.size<2)return;S.delete(e.dataset.g);e.classList.remove('on')}else{S.add(e.dataset.g);e.classList.add('on')}draw()});
+['dg','ga','gb','gs'].forEach(id=>{let old=$(id).value;$(id).innerHTML=G.map(g=>`<option>${g}</option>`).join('');if(G.includes(old))$(id).value=old});
+$('ng').textContent=G.length;$('nt').textContent=T.length;$('np').textContent=unique(D.map(x=>x.blastomere).filter(x=>x!=null&&x!=='')).length||'—';
+$('k').max=Math.max(2,Math.min(6,G.length));$('k').value=Math.min(3,+$('k').max);$('kv').textContent=$('k').value;$('dt').innerHTML=table(D);draw()}
+const base={paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{family:'system-ui',color:'#34443a'},margin:{l:48,r:28,t:20,b:48},xaxis:{gridcolor:'#edf1ed'},yaxis:{gridcolor:'#edf1ed'},legend:{orientation:'h',y:-.22}};
+function derivative(y,x){return y.map((_,i)=>i===0?(y[1]-y[0])/(x[1]-x[0]):i===y.length-1?(y[i]-y[i-1])/(x[i]-x[i-1]):(y[i+1]-y[i-1])/(x[i+1]-x[i-1]))}
+function standard(a){let m=a.reduce((x,y)=>x+y,0)/a.length,s=Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)||1;return a.map(v=>(v-m)/s)}
+function draw(){if(!D.length)return;let{G,T,M}=model(),sel=[...S].filter(g=>G.includes(g));
+Plotly.react('ts',sel.map((g,i)=>({x:T,y:T.map(t=>M[g][t]),type:'scatter',mode:'lines+markers',name:g,line:{color:COL[i%COL.length],width:2.5}})),{...base,xaxis:{...base.xaxis,title:'Tiempo'},yaxis:{...base.yaxis,title:'Expresión'}},{responsive:true,displaylogo:false});
+let g=$('dg').value||sel[0],v=T.map(t=>M[g][t]),d=T.length>1?derivative(v,T):[0];
+Plotly.react('dv',[{x:T,y:v,type:'scatter',mode:'lines+markers',name:'Expresión'},{x:T,y:d,type:'scatter',mode:'lines+markers',name:'Derivada',yaxis:'y2'}],{...base,xaxis:{...base.xaxis,title:'Tiempo'},yaxis:{...base.yaxis,title:'Expresión'},yaxis2:{title:'Derivada',overlaying:'y',side:'right',showgrid:false}},{responsive:true,displaylogo:false});
+let changes=[];if(T.length>=3){let d2=derivative(d,T);for(let i=1;i<d2.length;i++)if(d2[i-1]*d2[i]<0)changes.push(T[i])}
+$('di').textContent=T.length<3?'Se requieren al menos tres tiempos para estimar cambios de curvatura.':'Cambios de curvatura aproximados: '+(changes.join(', ')||'no detectados')+'.';
+clusters(G,T,M);lag(G,T,M);space(T)}
+function clusters(G,T,M){let k=Math.min(+$('k').value,G.length),P=G.map(g=>standard(T.map(t=>M[g][t]))),cent=P.slice(0,k).map(x=>x.slice()),L=[];
+for(let q=0;q<25;q++){L=P.map(r=>{let ds=cent.map(c=>r.reduce((s,v,i)=>s+(v-c[i])**2,0));return ds.indexOf(Math.min(...ds))});
+cent=cent.map((c,j)=>{let a=P.filter((_,i)=>L[i]===j);return a.length?T.map((_,i)=>a.reduce((s,r)=>s+r[i],0)/a.length):c})}
+Plotly.react('cl',G.map((g,i)=>({x:T,y:T.map(t=>M[g][t]),type:'scatter',mode:'lines+markers',name:g,visible:'legendonly',line:{color:COL[L[i]%COL.length]}})),{...base,xaxis:{...base.xaxis,title:'Tiempo'},yaxis:{...base.yaxis,title:'Expresión'}},{responsive:true,displaylogo:false});
+$('ct').innerHTML=table(G.map((gene,i)=>({Gen:gene,Grupo:L[i]+1})))}
+function lag(G,T,M){if(T.length<2)return;let a=standard(T.map(t=>M[$('ga').value][t])),b=standard(T.map(t=>M[$('gb').value][t])),lags=[],corr=[];
+for(let l=1-T.length;l<T.length;l++){let s=0,n=0;for(let i=0;i<T.length;i++){let j=i+l;if(j>=0&&j<T.length){s+=a[i]*b[j];n++}}lags.push(l*(T[1]-T[0]));corr.push(s/n)}
+let ix=corr.indexOf(Math.max(...corr));Plotly.react('lg',[{x:lags,y:corr,type:'scatter',mode:'lines+markers'}],{...base,showlegend:false,xaxis:{...base.xaxis,title:'Retardo (unidades de tiempo)'},yaxis:{...base.yaxis,title:'Correlación cruzada'},shapes:[{type:'line',x0:lags[ix],x1:lags[ix],y0:Math.min(...corr),y1:Math.max(...corr),line:{dash:'dash',color:'#e58354'}}]},{responsive:true,displaylogo:false});
+$('li').textContent=`Máxima correlación en retardo ${lags[ix]}. Un retardo positivo indica que ${$('gb').value} aparece después de ${$('ga').value} con esta convención.`}
+function space(T){let g=$('gs').value,P=unique(D.filter(x=>x.gene===g&&x.blastomere!=null&&x.blastomere!=='').map(x=>x.blastomere)),Z;
+if(P.length)Z=P.map(p=>T.map(t=>{let a=D.filter(x=>x.gene===g&&String(x.blastomere)===String(p)&&+x.time===t).map(x=>+x.expression);return a.length?a.reduce((u,v)=>u+v,0)/a.length:null}));
+else{P=[1,2,3,4,5];let M=model().M[g];Z=P.map((_,i)=>T.map(t=>M[t]*(.8+i*.1)));$('sn').innerHTML='<div class="warn">Sin blastomere en el CSV: se muestran cinco posiciones espaciales ilustrativas.</div>'}
+if(D.some(x=>x.gene===g&&x.blastomere!=null))$('sn').innerHTML='';
+Plotly.react('sp',[{x:P,y:T,z:Z,type:'surface',colorscale:'Viridis',colorbar:{title:'Expresión'}}],{...base,margin:{l:0,r:0,t:15,b:0},scene:{xaxis:{title:'Posición / blastómero'},yaxis:{title:'Tiempo'},zaxis:{title:'Expresión'}}},{responsive:true,displaylogo:false})}
+function readCSV(text){let rows=Papa.parse(text,{header:true,skipEmptyLines:true,dynamicTyping:true}).data,keys=Object.keys(rows[0]||[]),low=Object.fromEntries(keys.map(k=>[k.trim().toLowerCase(),k])),gene=low.gene||keys[0];
+if(low.time&&low.expression)D=rows.map(r=>({gene:String(r[gene]),time:+r[low.time],expression:+r[low.expression],blastomere:low.blastomere?r[low.blastomere]:undefined})).filter(r=>Number.isFinite(r.time)&&Number.isFinite(r.expression));
+else{let tc=keys.filter(k=>/^t\d|^time[_ ]?\d/i.test(k));if(!tc.length)throw Error('Usa columnas t0,t1… o columnas gene,time,expression.');D=[];rows.forEach(r=>tc.forEach(k=>{let t=+(k.match(/-?\d+(?:\.\d+)?/)||[])[0];if(Number.isFinite(t)&&Number.isFinite(+r[k]))D.push({gene:String(r[gene]),time:t,expression:+r[k]})}))}
+if(!D.length)throw Error('No hay mediciones válidas en el CSV.')}
+$('source').onchange=()=>{$('upload').hidden=$('source').value!=='csv';if($('source').value==='demo'){D=demo();fill()}};
+$('file').onchange=async e=>{try{readCSV(await e.target.files[0].text());fill()}catch(err){alert('No se pudo leer el CSV: '+err.message)}};
+$('defaults').onclick=()=>{S=new Set(model().G.slice(0,4));document.querySelectorAll('.chip').forEach(e=>e.classList.toggle('on',S.has(e.dataset.g)));draw()};
+['dg','ga','gb','gs','k'].forEach(id=>$(id).oninput=()=>{$('kv').textContent=$('k').value;draw()});
+D=demo();fill();
+</script></body></html>
+```
